@@ -18,18 +18,103 @@ Synth Labs helps product builders explore who might choose their product, why ot
 ## Architecture
 
 ```mermaid
-flowchart TD
-    A[Product brief: form or Markdown upload] --> B[Exa research and saved evidence]
-    B --> C[LLM segment proposal and quality review]
-    C --> D[Human approves segments if needed]
-    D --> E[Code samples and checks customer profiles]
-    E --> F[User starts customer simulation]
-    F --> G[One model decision per customer]
-    G --> H[Conversational report and improvement concerns]
-    H --> I[Terac specialist sourcing and human review]
+flowchart TB
+    user["Product builder / reviewer"]
+
+    subgraph app["Local application · Python demo server"]
+        ui["Browser UI<br/>Brief upload · progress · artifact views"]
+        journey["Journey coordinator<br/>Bounded stages · explicit resume · usage limits"]
+        segments{"Human approves<br/>customer segments"}
+        start{"User authorizes<br/>simulation"}
+    end
+
+    subgraph generation["Customer generation · customer_generation"]
+        brief["Brief intake and validation"]
+        research["Market research<br/>Competitors · reviews · discussions"]
+        proposal["LLM segment proposal<br/>Sampling specification and quality review"]
+        profiles["Deterministic profile sampling<br/>Seeded generation · schema / coverage / consistency checks"]
+    end
+
+    subgraph simulation["Customer simulation · customer_simulation"]
+        offers["Build choice context<br/>Product · competitors · existing solution · no purchase"]
+        decisions["Individual synthetic decisions<br/>One model decision per customer"]
+        checks["Validate structured outputs<br/>Persist accepted decisions and usage"]
+        report["Conversational report<br/>Individual reasons · segment feedback"]
+        concerns["Evidence-linked improvement concerns<br/>Specialist review requirements"]
+    end
+
+    subgraph providers["External services and adapters"]
+        exa["Exa API<br/>Research evidence and source references"]
+        model["OpenRouter adapter<br/>Configured structured-output LLM"]
+        legacy["Legacy Lovable bridge<br/>Existing deployments only"]
+    end
+
+    subgraph durable["Local persistence · not a hosted database"]
+        runs[("data/runs<br/>Brief · evidence · specification · profiles<br/>Raw responses · validation · approvals")]
+        state[("data/journeys<br/>Workflow progress and stage status")]
+        results[("data/simulations<br/>Decisions · usage · reports · concerns")]
+    end
+
+    subgraph human["Optional specialist review · terac_integration"]
+        feasibility["MCP feasibility request<br/>Concern-specific specialist requirements"]
+        terac["Terac provider"]
+        review["Human-controlled sourcing / review<br/>Feasibility is not recruitment or hiring"]
+        experts[("data/terac + backend/var<br/>Sourcing records and private workspaces")]
+    end
+
+    subgraph payments["Separate Whop integration · incomplete paid delivery"]
+        whop["Whop checkout / payment verification"]
+        intake["Paid intake and fulfillment scaffolding"]
+        orders[("backend/var<br/>Private local order storage")]
+    end
+
+    user --> ui
+    ui --> journey
+    journey --> brief --> research --> proposal
+    research <-->|"Search and retrieve"| exa
+    proposal <-->|"Propose / review"| model
+    proposal --> segments -->|"Approved checkpoint"| profiles
+    profiles --> start -->|"Approved input hashes"| offers
+    offers --> decisions --> checks --> report --> concerns
+    decisions <-->|"Decision request / response"| model
+    report <-->|"Report generation"| model
+    concerns <-->|"Concern generation"| model
+
+    journey <-->|"Save / resume progress"| state
+    research --> runs
+    proposal --> runs
+    profiles --> runs
+    runs -->|"Approved population and evidence"| offers
+    checks --> results
+    report --> results
+    concerns --> results
+    results -->|"Readable reports"| ui
+    runs -->|"Profiles and evidence views"| ui
+
+    concerns -.->|"When configured; opening a journey can trigger checks"| feasibility
+    feasibility <-->|"MCP"| terac
+    feasibility --> review
+    user -->|"Separate human actions"| review
+    review --> experts
+    whop --> intake --> orders
+    legacy -.->|"Alternative existing deployment path"| journey
+
+    classDef gate fill:#fff4ce,stroke:#ad7b00,color:#332600
+    classDef store fill:#eaf2ff,stroke:#4b73ad,color:#142c4f
+    classDef optional fill:#f2f2f2,stroke:#888,color:#333,stroke-dasharray:5 5
+    class segments,start gate
+    class runs,state,results,experts,orders store
+    class legacy,whop,intake,orders optional
 ```
 
-The workflow uses bounded stages, saved responses and local validation. It is not an unrestricted autonomous agent. Research findings and assumptions remain distinct; simulated segment counts describe demo coverage, not market share.
+The diagram separates application control, deterministic processing, paid model calls, local persistence, and optional integrations. Arrows show logical dependencies and artifact exchange; they do not imply that every component is a separate deployed service or that customer decisions execute in parallel.
+
+- **Approval boundaries:** segment approval precedes final profile construction. A separate authorization starts simulation against the approved input hashes.
+- **Model boundaries:** the LLM proposes segments and generates decisions, reports and concerns; code samples profiles and validates outputs. The OpenRouter adapter is the direct model path; the Lovable bridge is legacy.
+- **Recovery boundaries:** saved responses, validated artifacts and journey state support explicit resume. Failures do not automatically trigger a new paid request; some ambiguous failures need an explicit retry.
+- **Optional paths:** configured Terac feasibility checks can run when a concern-bearing journey opens, but recruitment and hiring remain separate human actions. Whop payment/intake scaffolding is shown separately because complete paid simulation delivery is not implemented end to end.
+
+Customers and decisions remain synthetic hypotheses. Sampled segment counts describe demo coverage, not measured market share. This is a bounded workflow, not an unrestricted autonomous agent.
 
 ## Requirements
 
